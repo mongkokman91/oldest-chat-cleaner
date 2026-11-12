@@ -1,0 +1,10 @@
+{
+  "name": "oldest-chat-cleaner-tests",
+  "private": true,
+  "scripts": {
+    "test": "node --check archived-chat-selector.user.js && node test-dom.cjs"
+  },
+  "devDependencies": {
+    "jsdom": "31.0.0"
+  }
+}

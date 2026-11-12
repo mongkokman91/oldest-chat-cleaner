@@ -32,3 +32,7 @@ Deleted chats may be unrecoverable. Do not use this script on chats you have not
 ## Updating
 
 For each published change, the `@version` value must be increased. Violentmonkey compares that value with the installed copy when checking for updates.
+
+## Archived web chats: multi-select companion (beta)
+
+The separate [Archived Chat Selector](ARCHIVED-SELECTOR.md) adds multi-select and Select all **loaded** rows to ChatGPT's web archive, with exact-batch review and native UI confirmation. [Install it](https://raw.githubusercontent.com/mongkokman91/oldest-chat-cleaner/main/archived-chat-selector.user.js). It does not work inside the native desktop app or delete local-only/cloud-task archives. Read its limits and test status before use. No AI is needed. The original cleaner above is unchanged.
