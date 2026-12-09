@@ -1023,9 +1023,9 @@ if (location.hostname === 'chatgpt.com') {
   </style><section hidden><header><h2>Archived chat selector</h2><button id="minimize" aria-label="Minimize selector">−</button></header><div id="body">
     <p class="small">Web conversations only. Select all applies to <b>currently loaded, deletable rows</b>, not the whole account. Scroll ChatGPT’s archive to load more. Desktop-only and cloud-task rows are not supported.</p>
     <details><summary>Review stale Dot chats</summary>
-    <label><input type="checkbox" id="restrict"> Only show verified stale Dot chats</label>
+    <label><input type="checkbox" id="restrict" checked> Only show verified stale Dot chats (uncheck for general archive cleanup)</label>
     <label for="shortlist" class="small">Paste a reviewed candidate list (JSON). The script checks the rules and exact links, but cannot verify who created a chat or what it contains.</label>
-    <textarea id="shortlist" rows="3" spellcheck="false" autocomplete="off" style="display:block;width:100%;box-sizing:border-box" disabled></textarea>
+    <textarea id="shortlist" rows="3" spellcheck="false" autocomplete="off" style="display:block;width:100%;box-sizing:border-box"></textarea>
     <p id="shortlistStatus" class="small" aria-live="polite"></p></details>
     <nav><button id="all">Select all loaded</button><button id="none">Clear selection</button><button id="refresh">Refresh</button></nav>
     <div id="rows" class="rows"></div><p id="counts"></p>
@@ -1038,7 +1038,7 @@ if (location.hostname === 'chatgpt.com') {
   const selected = new Set();
   let catalog = new Map(), reviewed = [], busy = false, stop = false;
   const exactPath = /^\/c\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
-  let shortlist = { restricted: false, keys: new Set(), valid: true };
+  let shortlist = { restricted: true, keys: new Set(), valid: true };
   let lastSignature = '', scheduled = false;
   const normalize = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   const visible = (e) => !!e && e.isConnected && e.getClientRects().length > 0;
@@ -1070,6 +1070,7 @@ if (location.hostname === 'chatgpt.com') {
       seen.add(path);
       if (record.createdByDot === true && ['closed', 'superseded'].includes(record.status)
           && record.hasOpenWork === false && record.hasUniqueContent === false
+          && record.hasScheduledTask === false
           && record.protected === false && ageDays(record.lastActivity, now) >= 90
           && ageDays(record.archivedOn, now) >= 14
           && ageDays(record.lastActivity, now) >= ageDays(record.archivedOn, now)) {
@@ -1119,9 +1120,9 @@ if (location.hostname === 'chatgpt.com') {
   function refresh(force = false) {
     if (!onArchive()) {
       if (!panel.hidden) {
-        $('restrict').checked = false;
-        $('shortlist').value = ''; $('shortlist').disabled = true;
-        shortlist = { restricted: false, keys: new Set(), valid: true };
+        $('restrict').checked = true;
+        $('shortlist').value = ''; $('shortlist').disabled = false;
+        shortlist = { restricted: true, keys: new Set(), valid: true };
       }
       panel.hidden = true;
       stop = true;
@@ -1180,6 +1181,27 @@ if (location.hostname === 'chatgpt.com') {
     }
     throw new Error(message);
   }
+  function filesWillBeKept(dialog) {
+    const fileLabel = /^Also delete files(?: uploaded or created in this chat)?[.]?$/i;
+    const optionSelector = 'input:not([type="hidden"]), select, textarea, [role="checkbox"], [role="switch"], [aria-checked], [aria-pressed]';
+    const controls = [...dialog.querySelectorAll(optionSelector)];
+    if (!controls.length) return !/also delete files/i.test(normalize(dialog.textContent));
+    if (controls.length !== 1) return false;
+    const control = controls[0];
+    const references = (control.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean);
+    const labelled = references.map(id => document.getElementById(id));
+    if (labelled.some(node => !node || !dialog.contains(node))) return false;
+    const name = normalize(control.getAttribute('aria-label')
+      || labelled.map(node => node.textContent).join(' ')
+      || [...(control.labels || [])].map(label => label.textContent).join(' ')
+      || control.textContent);
+    if (!fileLabel.test(name) || !visible(control)) return false;
+    const aria = control.getAttribute('aria-checked');
+    if (control instanceof HTMLInputElement && control.type === 'checkbox') {
+      return !control.checked && !control.indeterminate && (aria === null || aria === 'false');
+    }
+    return control.getAttribute('role') === 'checkbox' && aria === 'false';
+  }
   function nativeConfirmation(title) {
     // Match the visible native dialog AND its exact irreversible-action sentence.
     const expected = normalize(`This will permanently delete ${title}. This can’t be undone.`);
@@ -1227,6 +1249,7 @@ if (location.hostname === 'chatgpt.com') {
         if (stop) throw new Error('Stopped before confirmation. Cancel the open native dialog if needed.');
         const rechecked = nativeConfirmation(target.title);
         if (!rechecked || rechecked.button !== confirmation.button) throw new Error('Confirmation changed. Stopped without submitting.');
+        if (!filesWillBeKept(rechecked.dialog)) throw new Error('File retention could not be verified. No deletion was submitted.');
         confirmation.button.click();
         // Do not retry an uncertain destructive request. Require dialog dismissal and absence of the exact link.
         await waitFor(() => !visible(confirmation.dialog) && ![...document.querySelectorAll('a[href]')].some(a => {
