@@ -1,4 +1,4 @@
-# Archived Chat Selector (beta 0.1.0)
+# Archived Chat Selector (beta 0.2.0)
 
 A standalone **browser userscript**, not an AI task. Adds multi-select checkboxes and **Select all loaded** to ChatGPT's web archive. Review titles, type the displayed confirmation phrase once, then it processes that exact batch through the site's own controls. Stop is available during a run.
 
@@ -9,10 +9,31 @@ A standalone **browser userscript**, not an AI task. Adds multi-select checkboxe
 1. Install a trusted userscript manager from your browser's official extension marketplace (for example Violentmonkey where supported, or Tampermonkey). Follow its instructions to enable userscripts in your browser.
 2. Open the install link and review/approve the script in the manager.
 3. Open [ChatGPT archived chats](https://chatgpt.com/settings/archived-chats) in that browser, signed into the intended account/workspace.
-4. Select individual conversations or **Select all loaded**. Deselect anything to keep.
+4. For Dot cleanup, turn on **Only show verified stale Dot chats** and paste a privately reviewed JSON candidate list (format below). A missing or ambiguous fact keeps the chat out of the deletion batch. Otherwise, select individual conversations or **Select all loaded**. Deselect anything to keep.
 5. Click **Review deletion**. Check every title, then type `DELETE N` with the displayed count and click **Delete reviewed batch**.
 
 Deletion is permanent. Keep or export anything important first. A request already submitted may still complete after Stop.
+
+## Candidate list for conservative Dot cleanup
+
+Use explicit review evidence before adding a record. Confirm it was created by Dot, the work is closed or superseded, no open commitments or automation depend on it, the chat is not pinned or in an active project, and any unique files, trackers or decisions are retained elsewhere. Unknown facts must not be marked safe. Keep the review list private. The script cannot infer those facts from the archive UI.
+
+```json
+[
+  {
+    "url": "https://chatgpt.com/c/11111111-1111-1111-1111-111111111111",
+    "createdByDot": true,
+    "status": "closed",
+    "hasOpenWork": false,
+    "hasUniqueContent": false,
+    "protected": false,
+    "lastActivity": "2026-08-01",
+    "archivedOn": "2026-09-08"
+  }
+]
+```
+
+A candidate needs at least 90 days since last activity and 14 days since it was archived. Only exact, loaded, deletable links qualify; no titles or browser history guesses. Changing the list clears any selection and prior confirmation. All real deletes still require the exact-batch review and typed confirmation. Date and archive rules use UTC calendar days.
 
 ## Exactly what is and is not supported
 
