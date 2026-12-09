@@ -9,14 +9,14 @@ A standalone **browser userscript**, not an AI task. Adds multi-select checkboxe
 1. Install a trusted userscript manager from your browser's official extension marketplace (for example Violentmonkey where supported, or Tampermonkey). Follow its instructions to enable userscripts in your browser.
 2. Open the install link and review/approve the script in the manager.
 3. Open [ChatGPT archived chats](https://chatgpt.com/settings/archived-chats) in that browser, signed into the intended account/workspace.
-4. For Dot cleanup, turn on **Only show verified stale Dot chats** and paste a privately reviewed JSON candidate list (format below). A missing or ambiguous fact keeps the chat out of the deletion batch. Otherwise, select individual conversations or **Select all loaded**. Deselect anything to keep.
+4. For Dot cleanup, leave **Only show verified stale Dot chats** on (default) and paste a privately reviewed JSON candidate list (format below). A missing or ambiguous fact keeps the chat out of the deletion batch. For general archive cleanup, explicitly uncheck that mode, then select individual conversations or **Select all loaded**. Deselect anything to keep.
 5. Click **Review deletion**. Check every title, then type `DELETE N` with the displayed count and click **Delete reviewed batch**.
 
 Deletion is permanent. Keep or export anything important first. A request already submitted may still complete after Stop.
 
 ## Candidate list for conservative Dot cleanup
 
-Use explicit review evidence before adding a record. Confirm it was created by Dot, the work is closed or superseded, no open commitments or automation depend on it, the chat is not pinned or in an active project, and any unique files, trackers or decisions are retained elsewhere. Unknown facts must not be marked safe. Keep the review list private. The script cannot infer those facts from the archive UI.
+Use explicit review evidence before adding a record. Confirm it was created by Dot, the work is closed or superseded, no open commitments or automation depend on it, the chat is not pinned or in an active project, and any unique files, trackers or decisions are retained elsewhere. Verify that the chat is not a scheduled task’s results destination before archiving or deleting it. Unknown facts must not be marked safe. Keep the review list private. The script cannot infer those facts from the archive UI.
 
 ```json
 [
@@ -26,6 +26,7 @@ Use explicit review evidence before adding a record. Confirm it was created by D
     "status": "closed",
     "hasOpenWork": false,
     "hasUniqueContent": false,
+    "hasScheduledTask": false,
     "protected": false,
     "lastActivity": "2026-08-01",
     "archivedOn": "2026-09-08"
@@ -41,7 +42,7 @@ A candidate needs at least 90 days since last activity and 14 days since it was 
 - **Not supported:** native ChatGPT desktop-only chats, native mobile apps, cloud-task rows that expose no Delete button, projects, or non-archived history.
 - **Select all loaded is not select the whole account.** ChatGPT loads more archive entries while scrolling. The script deliberately does not guess an account-wide count, crawl private APIs, or silently include newly loaded entries. Scroll to load additional rows, then select/review a new batch. If the site virtualizes rows out of the document, they are no longer eligible in the current batch.
 - If the site changes a row, dialog, language, or page state, the script stops rather than trying an alternate destructive action. It matches exact titles and conversation links.
-- Only a matching native confirmation can be submitted. The script waits for native dialog dismissal and disappearance of the conversation link. An uncertain result is **not retried** automatically. Refresh the archive and inspect the result before starting again.
+- Only a matching native confirmation can be submitted. If an optional file deletion choice is selected or ambiguous, the script stops without submitting; it does not toggle the choice for you. The script waits for native dialog dismissal and disappearance of the conversation link. An uncertain result is **not retried** automatically. Refresh the archive and inspect the result before starting again.
 - An error or count of zero is not proof your archive is empty. Unsupported or unloaded entries may remain.
 - No AI, API key, special ChatGPT plan, or separate server is needed for the script itself.
 
