@@ -25,5 +25,36 @@ p=page();p.$('all').click();prepare(p,2);p.w.document.querySelector('main articl
 p=page();const clone=p.w.document.querySelector('main article').cloneNode(true);p.w.document.querySelector('main').append(clone);await pause(350);assert.match(p.$('counts').textContent,/1 loaded/);tests.push('ambiguous duplicate IDs excluded');p.close();
 p=page();p.w.failRemove=true;let tick=0;p.w.Date.now=()=>tick+=5000;p.$('all').click();prepare(p,2);p.$('execute').click();await until(()=>p.$('status').textContent.includes('Could not verify removal'));assert.deepEqual(Array.from(p.w.deleted),[ids[0]]);assert.match(p.$('status').textContent,/0\/2 verified/);tests.push('uncertain result stops without retrying or starting next deletion');p.close();
 p=page();p.w.add('55555555-5555-5555-5555-555555555555','<img src=x onerror=alert(1)>');await pause(350);assert.equal(p.$('rows').querySelectorAll('img').length,0);tests.push('chat titles rendered as text, not HTML');p.close();
+p=page();
+p.$('restrict').checked=true;p.$('restrict').dispatchEvent(new p.w.Event('change'));
+assert.match(p.$('counts').textContent,/0 loaded/);
+function shortlistInput(value){p.$('shortlist').value=value;p.$('shortlist').dispatchEvent(new p.w.Event('input'))}
+const oldDate=new Date(Date.now()-120*86400000).toISOString().slice(0,10);
+const archivedDate=new Date(Date.now()-30*86400000).toISOString().slice(0,10);
+const candidate=id=>({url:'https://chatgpt.com/c/'+id,createdByDot:true,status:'closed',hasOpenWork:false,hasUniqueContent:false,protected:false,lastActivity:oldDate,archivedOn:archivedDate});
+const setRows=(...rows)=>shortlistInput(JSON.stringify(rows));
+setRows(candidate(ids[0]),{...candidate(ids[1]),url:'https://example.com/c/'+ids[1]});
+assert.match(p.$('shortlistStatus').textContent,/Invalid candidate list/);
+assert.equal(p.$('all').disabled,true);
+setRows(candidate(ids[0]),candidate(ids[0]));
+assert.equal(p.$('all').disabled,true);
+for(const change of [{createdByDot:undefined},{hasOpenWork:true},{hasUniqueContent:true},{protected:true},{lastActivity:archivedDate},{archivedOn:new Date().toISOString().slice(0,10)},{lastActivity:'2020-02-31'},{status:'active'}]){
+  setRows({...candidate(ids[1]),...change});
+  assert.match(p.$('shortlistStatus').textContent,/1 candidates kept/);
+  assert.equal(p.$('all').disabled,true);
+}
+setRows(candidate(ids[0]),candidate(ids[2]));
+assert.match(p.$('shortlistStatus').textContent,/1 of 2 eligible/);
+p.$('all').click();prepare(p,1);
+setRows(candidate(ids[2]));
+assert.equal(p.$('confirmation').hidden,true);
+assert.equal(p.$('execute').disabled,true);
+assert.match(p.$('counts').textContent,/0 selected/);
+setRows(candidate(ids[0]),candidate(ids[2]));
+p.w.addAfter=true;p.$('all').click();prepare(p,1);p.$('execute').click();
+await until(()=>p.$('status').textContent.startsWith('Finished'));
+assert.deepEqual(Array.from(p.w.deleted),[ids[0]]);
+assert.match(p.$('counts').textContent,/1 loaded deletable conversations · 0 selected/);
+tests.push('exact shortlist fails closed, invalidates stale approval, excludes new rows and protects other chats');p.close();
 assert(!/fetch\(|XMLHttpRequest|localStorage|sessionStorage/.test(script));tests.push('script has no backend requests or credential/storage access');
 console.log(JSON.stringify({passed:tests.length,tests},null,2));})().catch(e=>{console.error(e);process.exit(1)});
