@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name Oldest Chat Cleaner — ChatGPT + Claude
 // @namespace local.oldest-chat-cleaner
-// @version 4.4.2
+// @version 4.4.3
 // @description Lazily preview and delete oldest chat batches by Regular or project group.
 // @match https://chatgpt.com/*
 // @match https://claude.ai/*
@@ -1022,6 +1022,11 @@ if (location.hostname === 'chatgpt.com') {
     h2{font-size:17px;margin:0 0 8px}p{margin:8px 0;color:#d2dbea}button,input{font:inherit}button{border:1px solid #8797b4;border-radius:7px;padding:7px 10px;background:#273650;color:white;cursor:pointer}button:disabled{opacity:.5;cursor:default}button.danger{background:#942d3b}button.stop{background:#8b510c}nav{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.rows{max-height:32vh;overflow:auto;border-block:1px solid #4e5f7b;margin:10px 0}label.row{display:flex;gap:9px;padding:8px 3px;border-bottom:1px solid #33425a;overflow-wrap:anywhere}input[type=checkbox]{min-width:18px;height:18px}.small{font-size:12px}.status{white-space:pre-wrap;overflow-wrap:anywhere}#review{max-height:25vh;overflow:auto;padding-left:24px}#phrase{width:100%;box-sizing:border-box;padding:8px;border-radius:6px}header{display:flex;justify-content:space-between;align-items:center}#minimize{padding:2px 8px} [hidden]{display:none!important}
   </style><section hidden><header><h2>Archived chat selector</h2><button id="minimize" aria-label="Minimize selector">−</button></header><div id="body">
     <p class="small">Web conversations only. Select all applies to <b>currently loaded, deletable rows</b>, not the whole account. Scroll ChatGPT’s archive to load more. Desktop-only and cloud-task rows are not supported.</p>
+    <details><summary>Review stale Dot chats</summary>
+    <label><input type="checkbox" id="restrict"> Only show verified stale Dot chats</label>
+    <label for="shortlist" class="small">Paste a reviewed candidate list (JSON). The script checks the rules and exact links, but cannot verify who created a chat or what it contains.</label>
+    <textarea id="shortlist" rows="3" spellcheck="false" autocomplete="off" style="display:block;width:100%;box-sizing:border-box" disabled></textarea>
+    <p id="shortlistStatus" class="small" aria-live="polite"></p></details>
     <nav><button id="all">Select all loaded</button><button id="none">Clear selection</button><button id="refresh">Refresh</button></nav>
     <div id="rows" class="rows"></div><p id="counts"></p>
     <button id="prepare" class="danger" disabled>Review deletion</button>
@@ -1032,6 +1037,8 @@ if (location.hostname === 'chatgpt.com') {
   const panel = root.querySelector('section');
   const selected = new Set();
   let catalog = new Map(), reviewed = [], busy = false, stop = false;
+  const exactPath = /^\/c\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+  let shortlist = { restricted: false, keys: new Set(), valid: true };
   let lastSignature = '', scheduled = false;
   const normalize = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   const visible = (e) => !!e && e.isConnected && e.getClientRects().length > 0;
@@ -1039,13 +1046,57 @@ if (location.hostname === 'chatgpt.com') {
   const accessibleName = (e) => normalize(e.getAttribute('aria-label') || e.textContent);
   const status = (s) => { $('status').textContent = s; };
   const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+  const DAY = 86_400_000;
+  function ageDays(value, now) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
+    const time = Date.parse(value + 'T00:00:00Z');
+    if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== value) return NaN;
+    const utcToday = Math.floor(now / DAY) * DAY;
+    return (utcToday - time) / DAY;
+  }
+  function reviewedCandidates(input, now) {
+    const keys = new Set(), seen = new Set();
+    let excluded = 0;
+    if (!input.trim()) return { keys, excluded, valid: true };
+    let records;
+    try { records = JSON.parse(input); } catch { return { keys, excluded, valid: false }; }
+    if (!Array.isArray(records) || records.length > 500) return { keys, excluded, valid: false };
+    for (const record of records) {
+      if (!record || typeof record.url !== 'string' || !record.url.startsWith('https://chatgpt.com/')) {
+        return { keys: new Set(), excluded, valid: false };
+      }
+      const path = record.url.slice('https://chatgpt.com'.length).toLowerCase();
+      if (!exactPath.test(path) || seen.has(path)) return { keys: new Set(), excluded, valid: false };
+      seen.add(path);
+      if (record.createdByDot === true && ['closed', 'superseded'].includes(record.status)
+          && record.hasOpenWork === false && record.hasUniqueContent === false
+          && record.protected === false && ageDays(record.lastActivity, now) >= 90
+          && ageDays(record.archivedOn, now) >= 14
+          && ageDays(record.lastActivity, now) >= ageDays(record.archivedOn, now)) {
+        keys.add(path);
+      } else {
+        excluded++;
+      }
+    }
+    return { keys, excluded, valid: true };
+  }
+  function configureShortlist() {
+    const restricted = $('restrict').checked;
+    const result = restricted ? reviewedCandidates($('shortlist').value, Date.now())
+      : { keys: new Set(), excluded: 0, valid: true };
+    shortlist = { restricted, ...result };
+    selected.clear(); reviewed = []; $('confirmation').hidden = true;
+    $('phrase').value = ''; $('execute').disabled = true;
+    $('shortlist').disabled = !restricted;
+    refresh(true);
+  }
   function collect() {
     const entries = new Map();
     if (!onArchive()) return entries;
     for (const link of document.querySelectorAll('a[href]')) {
       let url;
       try { url = new URL(link.getAttribute('href'), location.origin); } catch { continue; }
-      if (url.origin !== location.origin || !/^\/c\/[0-9a-f-]{36}$/i.test(url.pathname) || !visible(link)) continue;
+      if (url.origin !== location.origin || !exactPath.test(url.pathname) || !visible(link)) continue;
       const title = normalize(link.textContent);
       if (!title) continue;
       const label = `Delete archived chat ${title}`;
@@ -1055,7 +1106,8 @@ if (location.hostname === 'chatgpt.com') {
         if (!controls.length) continue;
         const links = [...row.querySelectorAll('a[href]')].filter(a => /\/c\/[0-9a-f-]{36}$/i.test(a.getAttribute('href') || ''));
         if (controls.length === 1 && links.length === 1 && visible(controls[0])) {
-          const key = url.pathname;
+          const key = url.pathname.toLowerCase();
+          if (shortlist.restricted && (!shortlist.valid || !shortlist.keys.has(key))) break;
           if (entries.has(key)) entries.set(key, null); // Ambiguous duplicate IDs fail closed.
           else entries.set(key, { key, title, button: controls[0], link });
         }
@@ -1066,6 +1118,11 @@ if (location.hostname === 'chatgpt.com') {
   }
   function refresh(force = false) {
     if (!onArchive()) {
+      if (!panel.hidden) {
+        $('restrict').checked = false;
+        $('shortlist').value = ''; $('shortlist').disabled = true;
+        shortlist = { restricted: false, keys: new Set(), valid: true };
+      }
       panel.hidden = true;
       stop = true;
       selected.clear(); catalog.clear(); reviewed = [];
@@ -1100,10 +1157,17 @@ if (location.hostname === 'chatgpt.com') {
   function counts() {
     $('counts').textContent = `${catalog.size} loaded deletable conversations · ${selected.size} selected`;
     $('prepare').disabled = busy || !selected.size;
+    $('all').textContent = shortlist.restricted ? 'Select loaded matches' : 'Select all loaded';
+    $('all').disabled = busy || !catalog.size;
+    $('shortlistStatus').textContent = !shortlist.restricted ? '' : !shortlist.valid
+      ? 'Invalid candidate list or duplicate link. No chats are eligible.'
+      : `${catalog.size} of ${shortlist.keys.size} eligible exact matches loaded · ${shortlist.excluded || 0} candidates kept by the safety checks.`;
   }
   function lock(value) {
     busy = value;
     for (const id of ['all', 'none', 'refresh', 'prepare', 'minimize']) $(id).disabled = value;
+    $('restrict').disabled = value;
+    $('shortlist').disabled = value || !shortlist.restricted;
     $('stop').hidden = !value;
     for (const box of $('rows').querySelectorAll('input')) box.disabled = value;
   }
@@ -1128,6 +1192,8 @@ if (location.hostname === 'chatgpt.com') {
     const buttons = [...matches[0].querySelectorAll('button')].filter(b => accessibleName(b) === 'Delete chat' && visible(b));
     return buttons.length === 1 ? { dialog: matches[0], button: buttons[0] } : null;
   }
+  $('restrict').onchange = configureShortlist;
+  $('shortlist').oninput = configureShortlist;
   $('all').onclick = () => { refresh(true); for (const row of catalog.values()) if (!row.button.disabled) selected.add(row.key); render(); };
   $('none').onclick = () => { selected.clear(); $('confirmation').hidden = true; reviewed = []; render(); };
   $('refresh').onclick = () => refresh(true);
@@ -1164,7 +1230,7 @@ if (location.hostname === 'chatgpt.com') {
         confirmation.button.click();
         // Do not retry an uncertain destructive request. Require dialog dismissal and absence of the exact link.
         await waitFor(() => !visible(confirmation.dialog) && ![...document.querySelectorAll('a[href]')].some(a => {
-          try { return new URL(a.getAttribute('href'), location.origin).pathname === target.key; } catch { return false; }
+          try { return new URL(a.getAttribute('href'), location.origin).pathname.toLowerCase() === target.key; } catch { return false; }
         }), `Could not verify removal of “${target.title}”. Stopped without retrying.`);
         completed++; selected.delete(target.key);
       }
